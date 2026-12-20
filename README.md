@@ -1,7 +1,7 @@
 # Swagger UI Handler For Go
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/fabiante/swaggerui.svg)](https://pkg.go.dev/github.com/fabiante/swaggerui)
-[![Go Report Card](https://goreportcard.com/badge/github.com/fabiante/swaggerui)](https://goreportcard.com/report/github.com/fabiante/swaggerui)
+[![Go Reference](https://pkg.go.dev/badge/github.com/fabiante/swaggerui/v2.svg)](https://pkg.go.dev/github.com/fabiante/swaggerui/v2)
+[![Go Report Card](https://goreportcard.com/badge/github.com/fabiante/swaggerui/v2)](https://goreportcard.com/report/github.com/fabiante/swaggerui/v2)
 
 This project serves an OpenAPI spec and Swagger UI through the standard `net/http` interfaces.
 The handler can be integrated with a `net/http` server, Gin, or Fiber.
@@ -9,7 +9,7 @@ The handler can be integrated with a `net/http` server, Gin, or Fiber.
 ## Installing
 
 ```shell
-go get github.com/fabiante/swaggerui
+go get github.com/fabiante/swaggerui/v2
 ```
 
 ## Usage
@@ -47,7 +47,7 @@ Create the handler from your OpenAPI spec, then register it on your existing Gin
 package main
 
 import (
-	"github.com/fabiante/swaggerui"
+	"github.com/fabiante/swaggerui/v2"
 	"github.com/gin-gonic/gin"
 )
 
@@ -98,7 +98,7 @@ Create the handler from your OpenAPI spec, then register it on your existing Fib
 package main
 
 import (
-	"github.com/fabiante/swaggerui"
+	"github.com/fabiante/swaggerui/v2"
 	"github.com/gofiber/fiber/v3"
 )
 
@@ -134,7 +134,7 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/fabiante/swaggerui"
+	"github.com/fabiante/swaggerui/v2"
 )
 
 //go:embed openapi.yml

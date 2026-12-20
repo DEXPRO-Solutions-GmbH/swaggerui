@@ -1,4 +1,4 @@
-module github.com/fabiante/swaggerui
+module github.com/fabiante/swaggerui/v2
 
 go 1.27.0
 
