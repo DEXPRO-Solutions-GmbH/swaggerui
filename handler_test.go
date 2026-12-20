@@ -74,6 +74,22 @@ func TestHandlerPrefixAndMethods(t *testing.T) {
 		assert.Contains(t, res.Body.String(), "Swagger UI")
 	})
 
+	t.Run("serves the UI assets required by the page", func(t *testing.T) {
+		for _, asset := range []string{
+			"swagger-ui-bundle.js",
+			"swagger-ui-standalone-preset.js",
+			"swagger-ui.css",
+		} {
+			t.Run(asset, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodHead, "http://example.test/prefix/swagger-ui/"+asset, nil)
+				res := httptest.NewRecorder()
+				handler.ServeHTTP(res, req)
+
+				assert.Equal(t, http.StatusOK, res.Code)
+			})
+		}
+	})
+
 	t.Run("rejects unsupported methods", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "http://example.test/openapi.yml", nil)
 		res := httptest.NewRecorder()

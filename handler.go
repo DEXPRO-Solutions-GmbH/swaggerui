@@ -190,13 +190,12 @@ func matchPathSuffix(path, suffix string) (string, bool) {
 func matchSwaggerUIPath(path string) (prefix, filePath string, ok bool) {
 	const mountPath = "/swagger-ui"
 	index := strings.LastIndex(path, mountPath)
-	if index < 0 {
-		return "", "", false
+	for index >= 0 {
+		end := index + len(mountPath)
+		if end == len(path) || path[end] == '/' {
+			return path[:index], path[end:], true
+		}
+		index = strings.LastIndex(path[:index], mountPath)
 	}
-
-	end := index + len(mountPath)
-	if end < len(path) && path[end] != '/' {
-		return "", "", false
-	}
-	return path[:index], path[end:], true
+	return "", "", false
 }
