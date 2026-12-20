@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/gin-gonic/gin"
 	"gopkg.in/yaml.v3"
 )
 
@@ -51,11 +50,37 @@ func NewHandler(specYML []byte, opts ...Option) (*Handler, error) {
 	return h, nil
 }
 
-// Register is used to register the Handler on a gin router.
-func (handler *Handler) Register(router gin.IRoutes) {
-	router.GET("/openapi.yml", handler.GetSpec)
-	router.StaticFS("/swagger-ui", handler.FS)
-	router.GET("/swaggerui", handler.Redirect)
+// ServeHTTP serves the OpenAPI spec, Swagger UI, or redirect based on the
+// request path. It can be mounted directly or adapted by an HTTP framework.
+func (handler *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+
+	if _, ok := matchPathSuffix(r.URL.Path, "/openapi.yml"); ok {
+		handler.serveSpec(w, r)
+		return
+	}
+
+	if prefix, ok := matchPathSuffix(r.URL.Path, "/swaggerui"); ok {
+		http.Redirect(w, r, prefix+"/swagger-ui", http.StatusPermanentRedirect)
+		return
+	}
+
+	if prefix, path, ok := matchSwaggerUIPath(r.URL.Path); ok {
+		if path == "" {
+			http.Redirect(w, r, r.URL.Path+"/", http.StatusMovedPermanently)
+			return
+		}
+
+		fileServer := http.FileServer(handler.FS)
+		http.StripPrefix(prefix+"/swagger-ui", fileServer).ServeHTTP(w, r)
+		return
+	}
+
+	http.NotFound(w, r)
 }
 
 // Option objects used to construct Handler objects.
@@ -66,7 +91,7 @@ type Option func(handler *Handler)
 // to make the provider your API trusts configurable.
 func WithOIDC(securitySchemeName, oidcURL string) Option {
 	return func(handler *Handler) {
-		handler.middlewares = append(handler.middlewares, func(ctx *gin.Context, spec Spec) {
+		handler.middlewares = append(handler.middlewares, func(_ *http.Request, spec Spec) {
 			spec.SetOpenIdConnectUrl(securitySchemeName, oidcURL)
 		})
 	}
@@ -98,16 +123,15 @@ func WithReplaceServerUrls() Option {
 // The replace parameter controls whether the middleware should replace all previously defined server urls or simply add
 // to the list.
 func newServerURLMiddleware(replace bool) HandlerMiddleware {
-	mw := func(ctx *gin.Context, spec Spec) {
-		path := ctx.Request.URL.Path
-		path = strings.TrimSuffix(path, "/openapi.yml")
-		httpsUrl := fmt.Sprintf("https://%s%s", ctx.Request.Host, path)
-		httpUrl := fmt.Sprintf("http://%s%s", ctx.Request.Host, path)
+	mw := func(r *http.Request, spec Spec) {
+		path, _ := matchPathSuffix(r.URL.Path, "/openapi.yml")
+		httpsURL := fmt.Sprintf("https://%s%s", r.Host, path)
+		httpURL := fmt.Sprintf("http://%s%s", r.Host, path)
 		if replace {
 			spec.RemoveServerURLs()
 		}
-		spec.AddServerUrl(httpUrl)
-		spec.AddServerUrl(httpsUrl)
+		spec.AddServerUrl(httpURL)
+		spec.AddServerUrl(httpsURL)
 	}
 	return mw
 }
@@ -119,40 +143,60 @@ func WithMiddleware(mw HandlerMiddleware) Option {
 	}
 }
 
-// A HandlerMiddleware can modify the given Spec. You may use the gin.Context if you require any
-// information from the request.
-type HandlerMiddleware func(ctx *gin.Context, spec Spec)
+// A HandlerMiddleware can modify the given Spec using information from the
+// request.
+type HandlerMiddleware func(r *http.Request, spec Spec)
 
-// GetSpec is the gin handler function used to serve the OpenAPI spec
-// of this handler.
-func (handler *Handler) GetSpec(ctx *gin.Context) {
+func (handler *Handler) serveSpec(w http.ResponseWriter, r *http.Request) {
 	// Note: The spec is unmarshaled from it's yml source on every request.
 	// This is on purpose because it allows us to have an unmodified, request-scoped copy of the spec
 	// which can be modified based on the incoming request. This also avoids any concurrency issues related to that.
 	var spec Spec
 	err := yaml.Unmarshal(handler.specYML, &spec)
 	if err != nil {
-		ctx.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "unexpected, do not forget error message"})
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
 
 	for _, middleware := range handler.middlewares {
-		middleware(ctx, spec)
+		middleware(r, spec)
 	}
 
-	ctx.YAML(200, spec)
-}
-
-func (handler *Handler) Redirect(ctx *gin.Context) {
-	ctx.Redirect(http.StatusPermanentRedirect, getRedirectPath(ctx))
-}
-
-func getRedirectPath(ctx *gin.Context) string {
-	if ctx != nil && ctx.Request != nil && ctx.Request.URL != nil {
-		p := ctx.Request.URL.Path
-		p = strings.TrimSuffix(p, "/swaggerui")
-		return p + "/swagger-ui"
+	body, err := yaml.Marshal(spec)
+	if err != nil {
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
 	}
 
-	return "/swagger-ui"
+	w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(body)
+	}
+}
+
+func matchPathSuffix(path, suffix string) (string, bool) {
+	if path == suffix {
+		return "", true
+	}
+	if !strings.HasSuffix(path, suffix) {
+		return "", false
+	}
+
+	index := len(path) - len(suffix)
+	return path[:index], true
+}
+
+func matchSwaggerUIPath(path string) (prefix, filePath string, ok bool) {
+	const mountPath = "/swagger-ui"
+	index := strings.LastIndex(path, mountPath)
+	if index < 0 {
+		return "", "", false
+	}
+
+	end := index + len(mountPath)
+	if end < len(path) && path[end] != '/' {
+		return "", "", false
+	}
+	return path[:index], path[end:], true
 }

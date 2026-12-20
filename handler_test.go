@@ -2,103 +2,84 @@ package swaggerui
 
 import (
 	_ "embed"
-	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
+	"testing"
 
-	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"testing"
 )
 
 //go:embed example.openapi.yml
 var exampleSpec []byte
 
 func TestHandler(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	engine := gin.Default()
-	engine.RedirectTrailingSlash = true
-
 	handler, err := NewHandler(
 		exampleSpec,
 		WithOIDC("OAuth", "https://your.idp.domain/realms/some-realm/.well-known/openid-configuration"),
-		WithAddServerUrls())
+		WithAddServerUrls(),
+	)
 
 	require.NoError(t, err)
-	handler.Register(engine)
 
-	testserver := httptest.NewServer(engine)
-	defer testserver.Close()
+	t.Run("serves the OpenAPI spec", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "http://example.test/openapi.yml", nil)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
 
-	t.Run("responds with YML", func(t *testing.T) {
-		res, err := http.Get(fmt.Sprintf("%s/openapi.yml", testserver.URL))
-		require.NoError(t, err)
-		require.Equal(t, http.StatusOK, res.StatusCode)
-		assert.Equal(t, "application/yaml; charset=utf-8", res.Header.Get("Content-Type"))
+		require.Equal(t, http.StatusOK, res.Code)
+		assert.Equal(t, "application/yaml; charset=utf-8", res.Header().Get("Content-Type"))
+		assert.Contains(t, res.Body.String(), "https://example.test")
+		assert.Contains(t, res.Body.String(), "https://your.idp.domain/realms/some-realm/.well-known/openid-configuration")
+	})
 
-		body, err := io.ReadAll(res.Body)
-		require.NoError(t, err)
-		assert.GreaterOrEqual(t, len(body), len(exampleSpec), "handler should respond with spec which is at least as long as the example spec")
+	t.Run("serves the Swagger UI", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "http://example.test/swagger-ui/", nil)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+
+		require.Equal(t, http.StatusOK, res.Code)
+		assert.Contains(t, res.Body.String(), "Swagger UI")
 	})
 }
 
-func TestGetRedirectPath(t *testing.T) {
-	gin.SetMode(gin.TestMode)
+func TestHandlerPrefixAndMethods(t *testing.T) {
+	handler, err := NewHandler(exampleSpec, WithAddServerUrls())
+	require.NoError(t, err)
 
-	t.Run("returns proper path when using no prefix", func(t *testing.T) {
-		engine := gin.New()
-		testServer := httptest.NewServer(engine)
-		defer testServer.Close()
+	t.Run("supports a path prefix", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "http://example.test/prefix/openapi.yml", nil)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
 
-		handler := &Handler{}
-
-		// Register redirect handler on prefixed path
-		engine.Any("/swaggerui", handler.Redirect)
-
-		client := testServer.Client()
-
-		redirectCalled := false
-
-		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-			require.Equal(t, "/swagger-ui", req.URL.Path)
-			redirectCalled = true
-			return nil
-		}
-
-		_, err := client.Get(testServer.URL + "/swaggerui")
-		assert.NoError(t, err)
-
-		require.True(t, redirectCalled, "handler did not respond with redirect")
+		require.Equal(t, http.StatusOK, res.Code)
+		assert.Contains(t, res.Body.String(), "https://example.test/prefix")
 	})
 
-	t.Run("returns proper path when using prefix", func(t *testing.T) {
-		engine := gin.New()
-		testServer := httptest.NewServer(engine)
-		defer testServer.Close()
+	t.Run("redirects to the prefixed UI path", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "http://example.test/prefix/swaggerui", nil)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
 
-		handler := &Handler{}
+		assert.Equal(t, http.StatusPermanentRedirect, res.Code)
+		assert.Equal(t, "/prefix/swagger-ui", res.Header().Get("Location"))
+	})
 
-		// Register redirect handler on prefixed path
-		group := engine.Group("/prefix")
-		group.Any("/swaggerui", handler.Redirect)
+	t.Run("serves static assets under a prefix", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "http://example.test/prefix/swagger-ui/", nil)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
 
-		client := testServer.Client()
+		require.Equal(t, http.StatusOK, res.Code)
+		assert.Contains(t, res.Body.String(), "Swagger UI")
+	})
 
-		redirectCalled := false
+	t.Run("rejects unsupported methods", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "http://example.test/openapi.yml", nil)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
 
-		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-			require.Equal(t, "/prefix/swagger-ui", req.URL.Path)
-			redirectCalled = true
-			return nil
-		}
-
-		_, err := client.Get(testServer.URL + "/prefix/swaggerui")
-		assert.NoError(t, err)
-
-		require.True(t, redirectCalled, "handler did not respond with redirect")
+		assert.Equal(t, http.StatusMethodNotAllowed, res.Code)
+		assert.Equal(t, "GET, HEAD", res.Header().Get("Allow"))
 	})
 }
