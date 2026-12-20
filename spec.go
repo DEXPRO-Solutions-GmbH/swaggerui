@@ -3,7 +3,7 @@ package swaggerui
 import (
 	"fmt"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // Spec is a custom type used to represent a swagger spec. It is mostly unvalidated and not
