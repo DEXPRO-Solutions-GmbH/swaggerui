@@ -156,10 +156,11 @@ Place `openapi.yml` next to this Go source file. It is embedded at build time an
 
 ### SwaggerUI upgrade
 
-Whenever I upgrade the built-in Swagger UI, I do the following:
+The embedded distribution is currently `swagger-ui-dist` v5.36.0, downloaded from the official npm registry. To upgrade it:
 
-Do do that, go to https://github.com/swagger-api/swagger-ui and download the latest release.
+1. Select the latest stable version from https://www.npmjs.com/package/swagger-ui-dist and download that exact version with `npm pack swagger-ui-dist@<version>`.
+2. Extract the tarball. Remove the old static files from `dist/`, then copy the package's `favicon-*.png`, `index.css`, `index.html`, `oauth2-redirect.html`, `oauth2-redirect.js`, and `swagger-*` files. Do not copy npm metadata or helper files such as `package.json`, `index.js`, or `absolute-path.js`.
+3. Apply `patch-swagger-ui-initializer.patch` to the unmodified upstream `dist/swagger-initializer.js` with `git apply --check patch-swagger-ui-initializer.patch` followed by `git apply patch-swagger-ui-initializer.patch`.
+4. Run `go test ./...`. The handler tests verify that the patched initializer, JavaScript bundles, stylesheet, and OAuth redirect script are served from prefixed URLs, and that the initializer points to this handler's `/openapi.yml` rather than the Swagger Petstore example.
 
-Unzip the `/dist` directory from that release and replace all contents of the local `/dist` directory.
-
-Then, apply the git patch `patch-swagger-ui-initializer.patch`.
+The initializer resolves `../openapi.yml` relative to the Swagger UI page URL. This works both at the root and when the handler is mounted under a path prefix.

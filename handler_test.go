@@ -74,11 +74,22 @@ func TestHandlerPrefixAndMethods(t *testing.T) {
 		assert.Contains(t, res.Body.String(), "Swagger UI")
 	})
 
+	t.Run("serves the patched initializer under a prefix", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "http://example.test/prefix/swagger-ui/swagger-initializer.js", nil)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+
+		require.Equal(t, http.StatusOK, res.Code)
+		assert.Contains(t, res.Body.String(), `new URL("../openapi.yml", window.location.href).toString()`)
+		assert.NotContains(t, res.Body.String(), "petstore.swagger.io")
+	})
+
 	t.Run("serves the UI assets required by the page", func(t *testing.T) {
 		for _, asset := range []string{
 			"swagger-ui-bundle.js",
 			"swagger-ui-standalone-preset.js",
 			"swagger-ui.css",
+			"oauth2-redirect.js",
 		} {
 			t.Run(asset, func(t *testing.T) {
 				req := httptest.NewRequest(http.MethodHead, "http://example.test/prefix/swagger-ui/"+asset, nil)
