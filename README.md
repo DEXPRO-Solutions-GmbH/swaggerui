@@ -26,6 +26,7 @@ package main
 import (
 	"net/http"
 
+	"github.com/fabiante/swaggerui/v2"
 	"github.com/gin-gonic/gin"
 )
 
@@ -34,10 +35,9 @@ func registerSwaggerUI(router gin.IRoutes, handler http.Handler) {
 		handler.ServeHTTP(c.Writer, c.Request)
 	}
 
-	router.GET("/openapi.yml", serve)
-	router.GET("/swaggerui", serve)
-	router.GET("/swagger-ui", serve)
-	router.GET("/swagger-ui/*filepath", serve)
+	for _, path := range swaggerui.GinPaths() {
+		router.GET(path, serve)
+	}
 }
 ```
 
@@ -81,14 +81,14 @@ package main
 import (
 	"net/http"
 
+	"github.com/fabiante/swaggerui/v2"
 	"github.com/gofiber/fiber/v3"
 )
 
 func registerSwaggerUI(app *fiber.App, handler http.Handler) {
-	app.Get("/openapi.yml", handler)
-	app.Get("/swaggerui", handler)
-	app.Get("/swagger-ui", handler)
-	app.Get("/swagger-ui/*", handler)
+	for _, path := range swaggerui.FiberPaths() {
+		app.Get(path, handler)
+	}
 }
 ```
 

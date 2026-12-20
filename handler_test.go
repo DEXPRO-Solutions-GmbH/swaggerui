@@ -110,3 +110,19 @@ func TestHandlerPrefixAndMethods(t *testing.T) {
 		assert.Equal(t, "GET, HEAD", res.Header().Get("Allow"))
 	})
 }
+
+func TestFrameworkPaths(t *testing.T) {
+	assert.Equal(t, []string{
+		"/openapi.yml",
+		"/swaggerui",
+		"/swagger-ui",
+		"/swagger-ui/*filepath",
+	}, GinPaths())
+
+	assert.Equal(t, []string{
+		"/openapi.yml",
+		"/swaggerui",
+		"/swagger-ui",
+		"/swagger-ui/*",
+	}, FiberPaths())
+}
